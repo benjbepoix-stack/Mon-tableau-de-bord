@@ -802,3 +802,13 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
 .rt-er.is-moved { animation: rt-moved .45s ease; }
 @keyframes rt-moved { from { box-shadow: 0 0 0 2px var(--d-rose); } }
 @media (prefers-reduced-motion: reduce) { .rt-er.is-moved { animation: none; } }
+
+/* Accueil : rond pour cocher une séance ou une tâche sans ouvrir sa fiche. */
+.d-row { position: relative; }
+.d-row .d-it { padding-right: 56px; }
+.d-row .d-it em { right: 52px; }
+.d-ok { position: absolute; top: 50%; right: 12px; width: 32px; height: 32px; margin-top: -16px; background: var(--d-card); }
+.d-ok svg { width: 16px; height: 16px; }
+.d-ok:active { transform: scale(.85); }
+.d-card .d-row .d-it { padding-right: 52px; }
+.d-card .d-ok { right: 10px; }

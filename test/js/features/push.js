@@ -1,6 +1,8 @@
 /*
- * Notifications (Web Push) — bloc « Notifications » des Réglages : résumé du matin,
- * rappels de rendez-vous et de tâches, nouvelles tâches de Mon Garage / Ma Maison.
+ * Notifications (Web Push) — bloc « Notifications » des Réglages : un rappel la veille et un
+ * le jour même pour les tâches, les courses, les rendez-vous et les événements (jamais le sport).
+ * Sans heure : 7 h la veille et 7 h le jour même ; avec une heure : 24 h avant et 2 h avant.
+ * Les préférences portent `rules: 2` : le serveur applique ces règles à cet appareil.
  *
  * L'app abonne l'appareil (permission du navigateur + PushManager du service worker)
  * et enregistre l'abonnement et les préférences dans
@@ -20,9 +22,7 @@ import { toast, toastError } from '../ui/toast.js';
 const VAPID_PUBLIC_KEY = 'BBWMKxkxDXx0JH9c04kgLlBXBrrql91E4DZIZLejdfgULy1qQEdKBZAZUuGoEp8U0ZctPmh0Deex1mbVuMsrqsU';
 const PREFS_KEY = 'carnet_push_prefs';
 const DEVICE_KEY = 'carnet_push_device';
-const DEFAULT_PREFS = { appts: true, lead: 60, tasks: true, linked: true, morning: '07:30', morningTime: '07:30' };
-
-const LEADS = [[15, '15 min avant'], [30, '30 min avant'], [60, '1 h avant'], [120, '2 h avant'], [1440, 'La veille (24 h avant)'], [-1, 'Pas de rappel']];
+const DEFAULT_PREFS = { tasks: true, races: true, events: true };
 
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const prefs = () => ({ ...DEFAULT_PREFS, ...readJSON(PREFS_KEY, {}) });
@@ -56,7 +56,7 @@ async function save(sub, extra = {}) {
   const p = prefs();
   await setUserPath(devicePath(), {
     subscription: sub.toJSON(),
-    prefs: { appts: p.lead >= 0, lead: Math.max(0, p.lead), tasks: p.tasks, linked: p.linked, morning: p.morning || '' },
+    prefs: { rules: 2, tasks: p.tasks !== false, races: p.races !== false, events: p.events !== false },
     app: appLabel(),
     updatedAt: Date.now(),
     ...extra
@@ -118,17 +118,15 @@ export async function render() {
   }
   const sub = Notification.permission === 'granted' ? await subscription() : null;
   if (!sub) {
-    box.innerHTML = `${line('Résumé de la journée chaque matin, rappels avant vos rendez-vous et nouvelles tâches de Mon Garage et Ma Maison, même app fermée.')}
+    box.innerHTML = `${line('Un rappel la veille et un le jour même pour vos tâches, courses, rendez-vous et événements, même app fermée.')}
       <button type="button" class="btn btn--primary btn--block" data-push="on">Activer les notifications</button>`;
     return;
   }
   const p = prefs();
   box.innerHTML = `
-    <div class="field"><label class="field__label" for="pushMorningOn">Résumé de la journée</label>${select('pushMorningOn', [['1', 'Chaque jour'], ['0', 'Pas de résumé']], p.morning ? '1' : '0')}</div>
-    <div class="field"${p.morning ? '' : ' hidden'}><label class="field__label" for="pushMorningTime">À quelle heure</label><input class="input" type="time" id="pushMorningTime" value="${esc(p.morning || p.morningTime)}"></div>
-    <div class="field"><label class="field__label" for="pushLead">Rendez-vous et événements</label>${select('pushLead', LEADS, p.lead)}</div>
-    <div class="field"><label class="field__label" for="pushTasks">Tâches avec une heure</label>${select('pushTasks', [['1', 'Rappel à l’heure'], ['0', 'Pas de rappel']], p.tasks ? '1' : '0')}</div>
-    <div class="field"><label class="field__label" for="pushLinked">Mon Garage et Ma Maison</label>${select('pushLinked', [['1', 'À chaque nouvelle tâche'], ['0', 'Pas de notification']], p.linked ? '1' : '0')}</div>
+    ${line('La veille et le jour même. Sans heure : à 7 h. Avec une heure : 24 h avant, puis 2 h avant. Pas de rappel pour les séances de sport.')}
+    ${[['pushTasks', 'Tâches', p.tasks], ['pushRaces', 'Courses', p.races], ['pushEvents', 'Rendez-vous et événements', p.events]]
+      .map(([id, label, on]) => `<div class="field"><label class="field__label" for="${id}">${label}</label>${select(id, [['1', 'Rappels la veille et le jour même'], ['0', 'Pas de rappel']], on !== false ? '1' : '0')}</div>`).join('')}
     <button type="button" class="btn btn--soft btn--block" data-push="test">Envoyer une notification d’essai</button>
     <button type="button" class="btn btn--ghost btn--block" data-push="off">Désactiver sur cet appareil</button>`;
 }
@@ -166,19 +164,9 @@ export function initPush() {
   });
   box.addEventListener('change', async e => {
     const p = prefs();
-    if (e.target.id === 'pushLead') p.lead = Number(e.target.value);
-    else if (e.target.id === 'pushMorningOn') {
-      if (p.morning) p.morningTime = p.morning;
-      p.morning = e.target.value === '1' ? p.morningTime || '07:30' : '';
-      $('#pushMorningTime').closest('.field').hidden = !p.morning;
-    } else if (e.target.id === 'pushMorningTime') {
-      // Heure libre ; un champ vidé garde l'heure précédente.
-      if (!/^\d{2}:\d{2}$/.test(e.target.value)) return;
-      p.morning = p.morningTime = e.target.value;
-    }
-    else if (e.target.id === 'pushTasks') p.tasks = e.target.value === '1';
-    else if (e.target.id === 'pushLinked') p.linked = e.target.value === '1';
-    else return;
+    const key = { pushTasks: 'tasks', pushRaces: 'races', pushEvents: 'events' }[e.target.id];
+    if (!key) return;
+    p[key] = e.target.value === '1';
     write(PREFS_KEY, p);
     try {
       const sub = await subscription();
