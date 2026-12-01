@@ -14,9 +14,10 @@
  *  - une notification quand Mon Garage ou Ma Maison publie une nouvelle tâche (`linked`).
  *
  * Règles « veille et jour même » (appareils dont les préférences portent `rules: 2`, app test/ pour l'instant) :
- * seulement les tâches, les courses, les rendez-vous et les événements (jamais les séances de sport),
+ * les tâches, les courses, les rendez-vous et les événements (jamais les séances de sport),
  * un rappel la veille et un le jour même. Sans heure : 7 h la veille et 7 h le jour même.
- * Avec une heure : 24 h avant et 2 h avant. Voir reminderNotifications().
+ * Avec une heure : 24 h avant et 2 h avant. Voir reminderNotifications(). Plus les nouvelles
+ * alertes Mon Garage / Ma Maison, une seule fois à leur apparition (pas de résumé du matin).
  * Chaque envoi est noté dans users/<uid>/carnet_push/sent : jamais deux fois, même si
  * GitHub lance la tâche en retard. Un abonnement expiré (404/410) est supprimé.
  *
@@ -366,6 +367,8 @@ async function pass(db, webpush, accessToken, dry) {
       if (device.prefs?.rules === 2) {
         // Nouvelles règles : seulement les rappels de la veille et du jour même.
         list.push(...reminderNotifications(user.carnet, device.prefs, now, sent));
+        // Alertes Mon Garage / Ma Maison : une seule notification, quand elles apparaissent.
+        if (device.prefs?.linked !== false) list.push(...linkedList.filter(n => !sent[n.key]));
       } else {
         list.push(...dueNotifications(user.carnet, device.prefs, now, sent));
         if (device.prefs?.linked !== false) list.push(...linkedList.filter(n => !sent[n.key]));

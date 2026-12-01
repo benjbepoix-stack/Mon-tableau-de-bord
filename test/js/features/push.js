@@ -1,6 +1,7 @@
 /*
  * Notifications (Web Push) — bloc « Notifications » des Réglages : un rappel la veille et un
- * le jour même pour les tâches, les courses, les rendez-vous et les événements (jamais le sport).
+ * le jour même pour les tâches, les courses, les rendez-vous et les événements (jamais le sport),
+ * et une notification unique quand Mon Garage ou Ma Maison publie une nouvelle alerte.
  * Sans heure : 7 h la veille et 7 h le jour même ; avec une heure : 24 h avant et 2 h avant.
  * Les préférences portent `rules: 2` : le serveur applique ces règles à cet appareil.
  *
@@ -22,7 +23,7 @@ import { toast, toastError } from '../ui/toast.js';
 const VAPID_PUBLIC_KEY = 'BBWMKxkxDXx0JH9c04kgLlBXBrrql91E4DZIZLejdfgULy1qQEdKBZAZUuGoEp8U0ZctPmh0Deex1mbVuMsrqsU';
 const PREFS_KEY = 'carnet_push_prefs';
 const DEVICE_KEY = 'carnet_push_device';
-const DEFAULT_PREFS = { tasks: true, races: true, events: true };
+const DEFAULT_PREFS = { tasks: true, races: true, events: true, linked: true };
 
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const prefs = () => ({ ...DEFAULT_PREFS, ...readJSON(PREFS_KEY, {}) });
@@ -56,7 +57,7 @@ async function save(sub, extra = {}) {
   const p = prefs();
   await setUserPath(devicePath(), {
     subscription: sub.toJSON(),
-    prefs: { rules: 2, tasks: p.tasks !== false, races: p.races !== false, events: p.events !== false },
+    prefs: { rules: 2, tasks: p.tasks !== false, races: p.races !== false, events: p.events !== false, linked: p.linked !== false },
     app: appLabel(),
     updatedAt: Date.now(),
     ...extra
@@ -118,7 +119,7 @@ export async function render() {
   }
   const sub = Notification.permission === 'granted' ? await subscription() : null;
   if (!sub) {
-    box.innerHTML = `${line('Un rappel la veille et un le jour même pour vos tâches, courses, rendez-vous et événements, même app fermée.')}
+    box.innerHTML = `${line('Un rappel la veille et un le jour même pour vos tâches, courses, rendez-vous et événements, et une alerte quand Mon Garage ou Ma Maison en signale une nouvelle, même app fermée.')}
       <button type="button" class="btn btn--primary btn--block" data-push="on">Activer les notifications</button>`;
     return;
   }
@@ -127,6 +128,7 @@ export async function render() {
     ${line('La veille et le jour même. Sans heure : à 7 h. Avec une heure : 24 h avant, puis 2 h avant. Pas de rappel pour les séances de sport.')}
     ${[['pushTasks', 'Tâches', p.tasks], ['pushRaces', 'Courses', p.races], ['pushEvents', 'Rendez-vous et événements', p.events]]
       .map(([id, label, on]) => `<div class="field"><label class="field__label" for="${id}">${label}</label>${select(id, [['1', 'Rappels la veille et le jour même'], ['0', 'Pas de rappel']], on !== false ? '1' : '0')}</div>`).join('')}
+    <div class="field"><label class="field__label" for="pushLinked">Mon Garage et Ma Maison</label>${select('pushLinked', [['1', 'Une fois, quand une alerte apparaît'], ['0', 'Pas de notification']], p.linked !== false ? '1' : '0')}</div>
     <button type="button" class="btn btn--soft btn--block" data-push="test">Envoyer une notification d’essai</button>
     <button type="button" class="btn btn--ghost btn--block" data-push="off">Désactiver sur cet appareil</button>`;
 }
@@ -164,7 +166,7 @@ export function initPush() {
   });
   box.addEventListener('change', async e => {
     const p = prefs();
-    const key = { pushTasks: 'tasks', pushRaces: 'races', pushEvents: 'events' }[e.target.id];
+    const key = { pushTasks: 'tasks', pushRaces: 'races', pushEvents: 'events', pushLinked: 'linked' }[e.target.id];
     if (!key) return;
     p[key] = e.target.value === '1';
     write(PREFS_KEY, p);
