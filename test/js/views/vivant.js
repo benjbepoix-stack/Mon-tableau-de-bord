@@ -454,14 +454,20 @@ function dayRow(k, all) {
     <header class="d-day__h"><span class="d-day__d"><b>${d.getDate()}</b><span>${k === today ? 'Aujourd’hui' : dayDiff(k) === 1 ? 'Demain' : cap(WD_FULL[d.getDay()])}<small>${k === today || dayDiff(k) === 1 ? `${cap(WD_FULL[d.getDay()])} ${d.getDate()} ${MONTHS[d.getMonth()]}` : MONTHS[d.getMonth()]}</small></span></span>
       ${sky ? `<button type="button" class="d-day__wx" data-dwx="${k}" aria-label="Météo : ${SKY_WORD[sky] || 'Nuageux'}">${illOfSky(sky)}<span>${SKY_WORD[sky] || 'Nuageux'}</span></button>` : ''}
       <button type="button" class="d-day__add" data-v="wadd" data-day="${k}" aria-label="Ajouter quelque chose ${esc(label)}">+</button></header>
-    <div class="d-day__c">${list.map(x => `<button type="button" class="d-it ${x.cls} ${x.done ? 'is-done' : ''} ${x.soon?.cls || ''} ${flash === x.id || landed === x.id ? 'e-flash' : ''}" ${x.act}><span class="d-th">${x.ill || ILL_OF(x.cls)}</span><span class="d-it__b"><b>${esc(x.title)}</b><small>${esc([x.tag, x.sub].filter(Boolean).join(' · '))}</small></span>${x.soon ? `<i class="d-near">${x.soon.label}</i>` : ''}${x.warn ? `<em title="${esc(x.warn)}">!</em>` : ''}</button>`).join('')}${list.length || k < today ? '' : '<p class="d-rest">Rien de prévu · repos</p>'}</div>
+    <div class="d-day__c">${itRowsHTML(list)}${list.length || k < today ? '' : '<p class="d-rest">Rien de prévu · repos</p>'}</div>
   </section>`;
 }
 /* ---------- Accueil, mode « cartes » : une grande carte par jour, on passe d'un jour à l'autre au doigt ---------- */
 const MODE_KEY = 'carnet_home_mode';
 let homeMode = (() => { try { return localStorage.getItem(MODE_KEY) === 'cards' ? 'cards' : 'list'; } catch { return 'list'; } })();
 let cardKey = null; // jour affiché en mode cartes
-const itRowsHTML = list => list.map(x => `<button type="button" class="d-it ${x.cls} ${x.done ? 'is-done' : ''} ${x.soon?.cls || ''} ${flash === x.id || landed === x.id ? 'e-flash' : ''}" ${x.act}><span class="d-th">${x.ill || ILL_OF(x.cls)}</span><span class="d-it__b"><b>${esc(x.title)}</b><small>${esc([x.tag, x.sub].filter(Boolean).join(' · '))}</small></span>${x.soon ? `<i class="d-near">${x.soon.label}</i>` : ''}${x.warn ? `<em title="${esc(x.warn)}">!</em>` : ''}</button>`).join('');
+/** Une ligne de l'accueil. Séances et tâches : un rond à droite pour les cocher sans ouvrir leur fiche. */
+const itRowsHTML = list => list.map(x => {
+  const row = `<button type="button" class="d-it ${x.cls} ${x.done ? 'is-done' : ''} ${x.soon?.cls || ''} ${flash === x.id || landed === x.id ? 'e-flash' : ''}" ${x.act}><span class="d-th">${x.ill || ILL_OF(x.cls)}</span><span class="d-it__b"><b>${esc(x.title)}</b><small>${esc([x.tag, x.sub].filter(Boolean).join(' · '))}</small></span>${x.soon ? `<i class="d-near">${x.soon.label}</i>` : ''}${x.warn ? `<em title="${esc(x.warn)}">!</em>` : ''}</button>`;
+  if (!x.chk) return row;
+  const what = x.chk === 'session' ? 'la séance' : 'la tâche';
+  return `<div class="d-row ${x.done ? 'is-done' : ''}">${row}<button type="button" class="j-done d-ok ${x.done ? 'is-on' : ''}" data-v="${x.chk === 'session' ? 'session' : 'hdone'}" ${x.chk === 'session' ? `data-day="${x.day}" ` : ''}data-id="${esc(x.id)}" aria-pressed="${Boolean(x.done)}" aria-label="${x.done ? `${cap(what)} est faite, décocher` : `Cocher ${what} « ${esc(x.title)} » comme faite`}">${I.check}</button></div>`;
+}).join('');
 function dayCard(k, all) {
   const d = fromKey(k);
   const today = todayKey();
@@ -821,11 +827,11 @@ function entriesOn(k, all = doneMap(), withSport = true) {
   (withSport ? sessionsOn(k) : []).forEach(s => {
     const sl = planSlot(s, k);
     const done = isDone(k, s, all);
-    out.push({ id: s.id, at: sl ? `${pad(SLOT_RANGE[sl][0] / 60)}:30` : '12:30', cls: `c-ses k-${TILE[kindOf(s)]}`, tag: s.training || '', sub: [s.distance ? km(s.distance) : '', durLabel(durMin(s.time)), sl ? SLOT_WHEN[sl] : ''].filter(Boolean).join(' · '), title: familyOf(s)?.name || s.training || 'Séance', ill: sportIll(familyOf(s)?.name || s.training), done, warn: !done && issueOf(s, k)?.reason, act: `data-v="pedit" data-day="${k}" data-id="${esc(s.id)}"` });
+    out.push({ id: s.id, at: sl ? `${pad(SLOT_RANGE[sl][0] / 60)}:30` : '12:30', cls: `c-ses k-${TILE[kindOf(s)]}`, tag: s.training || '', sub: [s.distance ? km(s.distance) : '', durLabel(durMin(s.time)), sl ? SLOT_WHEN[sl] : ''].filter(Boolean).join(' · '), title: familyOf(s)?.name || s.training || 'Séance', ill: sportIll(familyOf(s)?.name || s.training), done, warn: !done && issueOf(s, k)?.reason, chk: 'session', day: k, act: `data-v="pedit" data-day="${k}" data-id="${esc(s.id)}"` });
   });
   state.dashboard.tasks
     .filter(t => (t.date === k && (t.done ? !t.doneAt || t.doneAt >= today : k >= today)) || (k === today && !t.done && isLate(t)))
-    .forEach(t => out.push({ id: t.id, at: t.time || '99:99', cls: 'c-task', tag: 'Tâche', title: t.title, done: t.done, sub: isLate(t) ? 'en retard' : '', act: `data-v="tedit" data-id="${esc(t.id)}"` }));
+    .forEach(t => out.push({ id: t.id, at: t.time || '99:99', cls: 'c-task', tag: 'Tâche', title: t.title, done: t.done, sub: isLate(t) ? 'en retard' : '', chk: 'task', act: `data-v="tedit" data-id="${esc(t.id)}"` }));
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 const SLOT_WHEN = { matin: 'matin', aprem: 'ap.-midi', soir: 'soir' };
@@ -1903,7 +1909,8 @@ function onClick(e) {
       if (!on || reduced()) return renderCurrent();
       // La coche se remplit et rebondit, petite explosion, puis le compteur de la semaine avance.
       b.classList.add('is-on', 'mo-pop');
-      b.closest('.j-sp, .e-row')?.classList.add('is-done');
+      b.closest('.j-sp, .e-row, .d-row')?.classList.add('is-done');
+      b.closest('.d-row')?.querySelector('.d-it')?.classList.add('is-done');
       const r = b.getBoundingClientRect();
       setTimeout(() => burst(r.left + r.width / 2, r.top + r.height / 2, 18), 180);
       buzz(12);
@@ -1924,6 +1931,23 @@ function onClick(e) {
       row.classList.add('is-checking');
       buzz(8);
       return setTimeout(() => finishTask(t, row, 'done'), 420);
+    }
+    case 'hdone': {
+      // Accueil : cocher (ou décocher) une tâche sans ouvrir sa fiche. Elle reste affichée, barrée, jusqu'à demain.
+      e.stopPropagation();
+      const t = state.dashboard.tasks.find(x => x.id === id);
+      if (!t) return;
+      if (t.done || reduced()) return toggleTask(id);
+      if (b.classList.contains('is-on')) return;
+      b.classList.add('is-on', 'mo-pop');
+      b.closest('.d-row')?.classList.add('is-done');
+      b.closest('.d-row')?.querySelector('.d-it')?.classList.add('is-done');
+      const r = b.getBoundingClientRect();
+      setTimeout(() => burst(r.left + r.width / 2, r.top + r.height / 2, 14), 180);
+      return setTimeout(() => {
+        toggleTask(id);
+        toast('Tâche faite.', { action: { label: 'Annuler', onClick: () => toggleTask(id) } });
+      }, 420);
     }
     case 'edit':
       return openEditor(type, id);

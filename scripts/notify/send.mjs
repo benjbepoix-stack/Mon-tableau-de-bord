@@ -12,6 +12,12 @@
  *  - un résumé du matin à l'heure `morning` (séances, rendez-vous, tâches du jour et en retard,
  *    échéances Garage / Maison) ;
  *  - une notification quand Mon Garage ou Ma Maison publie une nouvelle tâche (`linked`).
+ *
+ * Règles « veille et jour même » (appareils dont les préférences portent `rules: 2`, app test/ pour l'instant) :
+ * les tâches, les courses, les rendez-vous et les événements (jamais les séances de sport),
+ * un rappel la veille et un le jour même. Sans heure : 7 h la veille et 7 h le jour même.
+ * Avec une heure : 24 h avant et 2 h avant. Voir reminderNotifications(). Plus les nouvelles
+ * alertes Mon Garage / Ma Maison, une seule fois à leur apparition (pas de résumé du matin).
  * Chaque envoi est noté dans users/<uid>/carnet_push/sent : jamais deux fois, même si
  * GitHub lance la tâche en retard. Un abonnement expiré (404/410) est supprimé.
  *
@@ -23,7 +29,7 @@
  */
 import { createHash } from 'node:crypto';
 import { dateKey, addDays, combine, occurrencesBetween, nextTaskDate, isTime } from '../../js/core/dates.js';
-import { normalizeDashboard, normalizeFamilies, normalizePlans, isRestTraining } from '../../js/core/schema.js';
+import { normalizeDashboard, normalizeFamilies, normalizePlans, normalizeRaces, isRestTraining } from '../../js/core/schema.js';
 
 export const VAPID_PUBLIC_KEY = 'BBWMKxkxDXx0JH9c04kgLlBXBrrql91E4DZIZLejdfgULy1qQEdKBZAZUuGoEp8U0ZctPmh0Deex1mbVuMsrqsU';
 const VAPID_SUBJECT = 'https://benjbepoix-stack.github.io/Mon-tableau-de-bord/';
@@ -121,6 +127,70 @@ function openTasks(tasks, today) {
       return null;
     })
     .filter(t => t && !t.done && t.date && t.date <= today);
+}
+
+/** Rappels « veille et jour même » : heure par défaut sans heure, et délai d'envoi toléré. */
+const DEFAULT_REMINDER_TIME = '07:00';
+const REMINDER_WINDOW_MS = 3 * 3600_000;
+const KIND_WORD = { task: 'Tâche', race: 'Course', rdv: 'Rendez-vous', evt: 'Événement' };
+
+/**
+ * Ce qui peut être rappelé, avec sa date : tâches non faites (une tâche répétée cochée
+ * passe à sa prochaine échéance), courses, rendez-vous et événements (occurrences d'un
+ * élément répété ; un événement sur plusieurs jours compte pour son premier jour).
+ */
+function remindable(node, from, to) {
+  const dash = normalizeDashboard(node?.dashboard);
+  const out = [];
+  for (const t of dash.tasks) {
+    let date = t.date;
+    if (t.done) {
+      if (!t.repeat) continue;
+      date = nextTaskDate(t);
+    }
+    if (date && date >= from && date <= to) out.push({ kind: 'task', id: t.id, title: t.title, day: date, time: t.time, place: '' });
+  }
+  for (const r of normalizeRaces(node?.races)) {
+    if (r.date >= from && r.date <= to) out.push({ kind: 'race', id: r.id, title: r.name, day: r.date, time: r.time, place: r.location || '' });
+  }
+  for (const [kind, list] of [['rdv', dash.appointments], ['evt', dash.events]]) {
+    for (const x of list) for (const day of occurrencesBetween(x, from, to)) out.push({ kind, id: x.id, title: x.title, day, time: x.time, place: x.location || '' });
+  }
+  return out;
+}
+
+/**
+ * Rappels dus à `now` : la veille (7 h, ou 24 h avant si une heure est donnée) et le jour même
+ * (7 h, ou 2 h avant). Chaque rappel part au plus tard 3 h après son heure, et jamais après le début.
+ * `prefs.tasks`, `prefs.races`, `prefs.events` (rendez-vous et événements) : false coupe ce type.
+ */
+export function reminderNotifications(node, prefs, now, sent = {}) {
+  const out = [];
+  const today = dateKey(now);
+  const off = { task: prefs?.tasks === false, race: prefs?.races === false, rdv: prefs?.events === false, evt: prefs?.events === false };
+  // Hier (un rendez-vous à 1 h du matin se rappelle 2 h avant, la veille au soir) à après-demain.
+  const from = dateKey(addDays(now, -1));
+  const to = dateKey(addDays(now, 2));
+  for (const x of remindable(node, from, to)) {
+    if (off[x.kind]) continue;
+    const timed = isTime(x.time);
+    const start = timed ? combine(x.day, x.time) : null;
+    const prevDay = dateKey(addDays(combine(x.day, '12:00'), -1));
+    const plan = timed
+      ? [['veille', new Date(start - 24 * 3600_000)], ['jour', new Date(start - 2 * 3600_000)]]
+      : [['veille', combine(prevDay, DEFAULT_REMINDER_TIME)], ['jour', combine(x.day, DEFAULT_REMINDER_TIME)]];
+    for (const [when, at] of plan) {
+      if (!at || now < at || now - at >= REMINDER_WINDOW_MS) continue;
+      if (start && now >= start) continue;
+      if (!timed && when === 'jour' && x.day !== today) continue;
+      const rel = x.day === today ? 'Aujourd’hui' : x.day === dateKey(addDays(now, 1)) ? 'Demain' : '';
+      const title = timed && when === 'jour' ? `${leadLabel(Math.max(0, Math.round((start - now) / 60_000)))} · ${x.title}` : `${rel || 'Bientôt'} · ${x.title}`;
+      const body = [`${KIND_WORD[x.kind]} ${(rel || '').toLowerCase()}${timed ? ` à ${spoken(x.time)}` : ''}`.replace(/\s+/g, ' ').trim(), x.place].filter(Boolean).join(' · ');
+      const n = { key: safe(`r_${x.kind}_${x.id}_${x.day}_${x.time || 'jour'}_${when}`), title, body, tag: `${x.kind}-${x.id}-${when}`, url: './' };
+      if (!sent[n.key] && !out.some(o => o.key === n.key)) out.push(n);
+    }
+  }
+  return out;
 }
 
 /**
@@ -294,8 +364,15 @@ async function pass(db, webpush, accessToken, dry) {
       const list = device.test && now - device.test < 3600_000
         ? [{ key: `test_${device.test}`, title: 'Carnet', body: 'Les notifications fonctionnent sur cet appareil.', tag: 'test', url: './' }].filter(n => !sent[n.key])
         : [];
-      list.push(...dueNotifications(user.carnet, device.prefs, now, sent));
-      if (device.prefs?.linked !== false) list.push(...linkedList.filter(n => !sent[n.key]));
+      if (device.prefs?.rules === 2) {
+        // Nouvelles règles : seulement les rappels de la veille et du jour même.
+        list.push(...reminderNotifications(user.carnet, device.prefs, now, sent));
+        // Alertes Mon Garage / Ma Maison : une seule notification, quand elles apparaissent.
+        if (device.prefs?.linked !== false) list.push(...linkedList.filter(n => !sent[n.key]));
+      } else {
+        list.push(...dueNotifications(user.carnet, device.prefs, now, sent));
+        if (device.prefs?.linked !== false) list.push(...linkedList.filter(n => !sent[n.key]));
+      }
       for (const n of list) {
         console.log(`${dry ? '[essai] ' : ''}${uid.slice(0, 6)}… ${deviceId} → ${n.title} | ${n.body.replace(/\n/g, ' / ')}`);
         if (dry) continue;
