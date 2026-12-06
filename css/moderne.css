@@ -147,19 +147,23 @@
 .mo-ptr.is-armed small { color: var(--d-rose); }
 .mo-ptr.is-loading .mo-ptr__sun { animation: mo-spin .9s linear infinite; }
 
-/* ---------- Bandeau sous la barre d'état (iOS, web app sur l'écran d'accueil) ----------
-   Depuis iOS 26/27, Safari ajoute un flou système en haut des web apps. Un élément
-   fixe, opaque et collé au bord haut lui fait reprendre sa couleur au lieu de flouter.
-   Hauteur = zone de la barre d'état uniquement (0 dans Safari classique) : la mise en
-   page ne bouge pas, l'en-tête gère déjà cette marge. Suit le thème via --bg. */
-body::before {
-  content: "";
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 35;
-  height: env(safe-area-inset-top, 0px);
-  background: var(--bg);
-  pointer-events: none;
+/* ---------- Barre d'état iOS (web app sur l'écran d'accueil) ----------
+   iOS 27 pose un flou système en haut des web apps en barre d'état translucide.
+   Correctif : barre d'état « default » (opaque, la page démarre dessous) + un
+   élément fixe collé au bord haut dont iOS reprend la couleur (--bg, suit le
+   thème). background-clip: text = il ne peint rien, aucun effet visuel. */
+@media (display-mode: standalone) {
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 35;
+    height: 11px;
+    background-color: var(--bg);
+    -webkit-background-clip: text;
+    background-clip: text;
+    pointer-events: none;
+  }
 }
